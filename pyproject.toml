@@ -6,6 +6,8 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=2.4.6",
+    "overdict",
+    "tomli-w",
 ]
 
 [dependency-groups]
@@ -22,3 +24,6 @@ packages = ["src/uzilpy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv.sources]
+overdict = { git = "https://github.com/youzi151/py-overdict" }

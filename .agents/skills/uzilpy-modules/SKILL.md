@@ -1,13 +1,13 @@
 ---
 name: uzilpy-modules
-description: Describes concepts and behavior of src/uzilpy modules (BufferStreamer, IDPool, Invoker, config, UTQ). Use when explaining, documenting, or implementing against uzilpy, buffer streaming, stream_bdict, invoker loops, uzcfg, or tag query (UTQ).
+description: Describes concepts and behavior of src/uzilpy modules (BufferStreamer, IDPool, Invoker, config, UTQ). Use when explaining, documenting, or implementing against uzilpy, buffer streaming, stream_bdict, invoker loops, .uzcfg config, or tag query (UTQ).
 ---
 
 # uzilpy modules
 
-Package `src/uzilpy`. Public surface (`__init__.py`): `invoker`, `BufferStreamer`, `uzcfg` (`config` aliased), `utq`. `IDPool` is internal to streaming, not re-exported.
+Package `src/uzilpy`. Public surface (`__init__.py`): `invoker`, `BufferStreamer`, `config`, `utq`. `IDPool` is internal to streaming, not re-exported.
 
-These modules are small building blocks: a framed binary stream, a bounded ID lease, a frame-timed callback loop, cached JSON config, and a tag query language. They do not form a full app runtime by themselves.
+These modules are small building blocks: a framed binary stream, a bounded ID lease, a frame-timed callback loop, cached TOML config, and a tag query language. They do not form a full app runtime by themselves.
 
 For UTQ syntax, matching, and `Inst`/`Queryer`/`Executor` behavior, see [utq.md](utq.md).
 
@@ -138,36 +138,23 @@ Async iterator over an `asyncio.Queue`. `feed(data)` enqueues. `stop()` sets fin
 
 Process-wide named singletons. Same key → same `Invoker`. Different keys are independent loops (each needs `start_loop`).
 
-## `config.py` — `uzcfg`
+## `config.py` — `config`
 
-JSON config load/save with a process-wide cache keyed by `name`. Paths are joined from module-level `root_dir` (default `"."`, cwd-relative). Missing files are skipped.
+Four roles:
 
-Default stack when `files` is omitted:
+| API | Role |
+|-----|------|
+| `use(cfg_dir, files, *, cache_key)` | Merge `*.uzcfg` from a directory (natural sort) via [`overdict.merge`](https://github.com/youzi151/py-overdict); **always reads disk**; writes `_key_to_inst[(cache_key, effective_dir)]`. |
+| `get(cache_key, cfg_dir)` | **Cache only**; returns `None` if never `use`’d. Never reads disk. |
+| `load(file_path)` / `save(file_path, cfg_dict)` | **Single file** only. Default path `{root_dir}/100._runtime.uzcfg`. Does not touch merged cache. |
 
-```
-{root_dir}/config_default.json
-{root_dir}/config_custom.json
-{root_dir}/config_runtime.json
-```
+**Effective dir** (for `use` / `get`) = `cfg_dir` when passed, else `root_dir` (default `"."`). `cache_key` is an in-process id, not a filename.
 
-### `use(name="default", use_cached=True, files=None)`
-
-Returns a merged dict. After every successful load, the result is stored in `_key_to_inst[name]`.
-
-- `use_cached=True` and `name` already cached → return that dict; `files` is ignored.
-- `use_cached=False` → reload from `files` (or the default stack) and overwrite the cache for `name`.
-- `files=None` → the three default files above. Pass an explicit list to load only those paths.
-
-### `save` / `load`
-
-Both default `file_path` to `{root_dir}/config_runtime.json`.
-
-- `save(file_path=None, cfg_dict={})` overwrites the file (`json.dump`, UTF-8, indent 4). Does **not** update the cache; reload with `use(..., use_cached=False)` if callers should see the write.
-- `load(file_path=None)` reads one JSON object, or `{}` if the file is missing.
+Refresh merged config after editing layer files: call `use(...)` again. After `save` on runtime file, call `use` to pick up layers that include `100._runtime.uzcfg`.
 
 ### `merge_dict(dict_a, dict_b)`
 
-Deep merge used by `use`. Keys only in `dict_a` are **kept**. Nested dicts recurse; other types in `dict_b` replace. Files are loaded left-to-right: later files overlay earlier ones without dropping unspecified keys.
+Wrapper around `overdict.merge` for two-document overlays.
 
 ## `utq/` — `UTQ`
 
@@ -178,7 +165,7 @@ Details (grammar, `SearchType` pass order, operators, `set_data`): [utq.md](utq.
 ## How they relate
 
 ```
-uzcfg.use(...)          → static settings (cached dict)
+config.use(...) / .get(...)  → merged dir settings (cache)
 invoker.inst(...).start_loop()  → timed/queued work
 BufferStreamer.stream_bdict / stream_data(sendfn)
         → IDPool lease → framed packets → sendfn
